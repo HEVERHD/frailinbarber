@@ -6,6 +6,7 @@ import Link from "next/link"
 import { ArrowUpRight, CaretDown as ChevronDown } from "@phosphor-icons/react"
 import LiveQueueBadge from "@/components/LiveQueueBadge"
 import { useSeason, upcomingYear } from "@/lib/season"
+import SnowGlobe3D, { canUse3D } from "@/components/SnowGlobe3D"
 
 const PHRASES = [
   "sin esperas.",
@@ -131,10 +132,19 @@ export default function HeroSection({ galleryImages = [], shopName = "Mi BarberÃ
   // Reloj: fraction of the day elapsed (0 â†’ 1 at midnight) + hand angles, Colombia time
   const [clock, setClock] = useState<{ dayFrac: number; hourDeg: number; minDeg: number; dec31: boolean } | null>(null)
   const [reducedMotion, setReducedMotion] = useState(false)
+  // Bola de nieve 3D: three.js only downloads the first time the esfera phase shows,
+  // and only on capable devices; otherwise the CSS globe stays
+  const [globe3D, setGlobe3D] = useState<"off" | "loading" | "ready" | "failed">("off")
+  const [shakeKey, setShakeKey] = useState(0)
 
   useEffect(() => {
     setReducedMotion(window.matchMedia("(prefers-reduced-motion: reduce)").matches)
   }, [])
+
+  useEffect(() => {
+    if (hudPhase === "esfera" && globe3D === "off" && canUse3D()) setGlobe3D("loading")
+  }, [hudPhase, globe3D])
+  const show3D = globe3D === "ready" && hudPhase === "esfera"
 
   // Temporada abre con su fase: nevada en Navidad, reloj en AÃ±o Nuevo
   useEffect(() => {
@@ -170,6 +180,7 @@ export default function HeroSection({ galleryImages = [], shopName = "Mi BarberÃ
       // La bola se sacude en vez de cambiar de fase; da tiempo de verla nevar
       setGlobeShaking(true)
       setTimeout(() => setGlobeShaking(false), 1600)
+      setShakeKey(k => k + 1)
       restartCycle()
       return
     }
@@ -1159,9 +1170,20 @@ export default function HeroSection({ galleryImages = [], shopName = "Mi BarberÃ
                   className="absolute inset-0 pointer-events-none"
                   style={{ opacity: hudPhase === "esfera" && !hudFading ? 1 : 0, transition: "opacity 0.7s ease" }}
                 >
+                  {(globe3D === "loading" || globe3D === "ready") && (
+                    <SnowGlobe3D
+                      active={hudPhase === "esfera"}
+                      shakeKey={shakeKey}
+                      logoSrc="/logo2.png"
+                      onReady={() => setGlobe3D("ready")}
+                      onError={() => setGlobe3D("failed")}
+                    />
+                  )}
                   <div
                     className="absolute inset-0"
                     style={{
+                      opacity: show3D ? 0 : 1,
+                      transition: "opacity 0.6s ease",
                       transformOrigin: "50% 8%",
                       animation: globeShaking ? "hw-globe-shake 0.4s ease-in-out 4" : "hw-globe-sway 4s ease-in-out infinite",
                     }}
@@ -1322,7 +1344,11 @@ export default function HeroSection({ galleryImages = [], shopName = "Mi BarberÃ
                 />
 
                 {/* Logo â€” floating, tint adapts to phase */}
-                <div className="fs-float relative z-10" style={{ width: "46%", height: "46%" }}>
+                {/* (hidden while the 3D globe shows â€” the logo is inside it) */}
+                <div
+                  className="fs-float relative z-10"
+                  style={{ width: "46%", height: "46%", opacity: show3D ? 0 : 1, transition: "opacity 0.6s ease" }}
+                >
                   <Image
                     src="/logo2.png"
                     alt="Mi BarberÃ­a"
@@ -1352,7 +1378,10 @@ export default function HeroSection({ galleryImages = [], shopName = "Mi BarberÃ
                 </div>
 
                 {/* Brand line inside HUD */}
-                <div className="absolute bottom-9 left-1/2 -translate-x-1/2 text-center whitespace-nowrap">
+                <div
+                  className="absolute bottom-9 left-1/2 -translate-x-1/2 text-center whitespace-nowrap"
+                  style={{ opacity: show3D ? 0 : 1, transition: "opacity 0.6s ease" }}
+                >
                   <div className="h-px w-16 lg:w-24 mx-auto mb-1.5 bg-gradient-to-r from-transparent via-[#e84118]/40 to-transparent" />
                   <p className="text-[9px] lg:text-[11px] tracking-[0.35em] font-black text-white/45 uppercase">
                     {shopName}
