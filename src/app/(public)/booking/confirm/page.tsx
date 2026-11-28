@@ -4,6 +4,9 @@ import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { Suspense, useEffect, useState, useRef } from "react"
 import Image from "next/image"
+import GiftBurst3D from "@/components/booking/GiftBurst3D"
+import { canUse3D } from "@/components/SnowGlobe3D"
+import { useSeason } from "@/lib/season"
 
 // ── Confetti ──────────────────────────────────────────────────
 const COLORS = ["#e84118", "#10b981", "#f59e0b", "#3b82f6", "#8b5cf6", "#ef4444", "#ffffff"]
@@ -58,6 +61,9 @@ function ConfirmContent() {
   const [animate, setAnimate] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   const [confetti, setConfetti] = useState(false)
+  // 3D gift + confetti on capable phones; CSS confetti otherwise
+  const [gift3D, setGift3D] = useState(false)
+  const season = useSeason()
   const [pushState, setPushState] = useState<"idle" | "loading" | "granted" | "denied" | "unsupported">("idle")
 
   const service     = searchParams.get("service") || ""
@@ -70,7 +76,9 @@ function ConfirmContent() {
   const barberImage = searchParams.get("barberImage") || ""
 
   useEffect(() => {
-    setTimeout(() => { setAnimate(true); setConfetti(true) }, 100)
+    const use3D = canUse3D()
+    setGift3D(use3D)
+    setTimeout(() => { setAnimate(true); setConfetti(!use3D) }, 100)
     setTimeout(() => setShowDetails(true), 600)
     setTimeout(() => setConfetti(false), 4000)
     if (!("Notification" in window) || !("serviceWorker" in navigator)) {
@@ -153,6 +161,12 @@ function ConfirmContent() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#0a0a0a] via-[#111] to-[#0a0a0a] px-4">
       <Confetti active={confetti} />
+      {gift3D && (
+        <GiftBurst3D
+          festive={season === "navidad" || season === "anoNuevo"}
+          onDone={() => setGift3D(false)}
+        />
+      )}
 
       {/* Background glow */}
       <div className="fixed top-1/4 left-1/2 -translate-x-1/2 w-96 h-96 bg-green-500/10 rounded-full blur-3xl pointer-events-none" />

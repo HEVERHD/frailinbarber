@@ -7,6 +7,8 @@ import Link from "next/link"
 import SeasonalBanner from "@/components/SeasonalBanner"
 import SeasonalDecorations from "@/components/SeasonalDecorations"
 import { useSeason } from "@/lib/season"
+import BookingScene3D from "@/components/booking/BookingScene3D"
+import { toolForService, type ToolKind } from "@/lib/three-tools"
 import {
   ArrowLeft,
   Clock,
@@ -70,6 +72,38 @@ function formatTime(slot: string): string {
 
 const DAY_LABELS = ["L", "M", "M", "J", "V", "S", "D"]
 
+// Tarjetas que se inclinan hacia el dedo / cursor (CSS 3D, sin three.js).
+// Written straight to the element's style so it doesn't re-render the page.
+const resetTilt = (e: React.PointerEvent<HTMLElement>) => { e.currentTarget.style.transform = "" }
+const tiltHandlers = {
+  onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const r = e.currentTarget.getBoundingClientRect()
+    const nx = ((e.clientX - r.left) / r.width) * 2 - 1
+    const ny = ((e.clientY - r.top) / r.height) * 2 - 1
+    const pressed = e.buttons > 0 || e.pointerType === "touch"
+    e.currentTarget.style.transform =
+      `perspective(700px) rotateX(${(-ny * 5).toFixed(2)}deg) rotateY(${(nx * 7).toFixed(2)}deg) scale(${pressed ? 0.985 : 1.01})`
+  },
+  onPointerDown: (e: React.PointerEvent<HTMLElement>) => tiltHandlers.onPointerMove(e),
+  onPointerLeave: resetTilt,
+  onPointerUp: resetTilt,
+  onPointerCancel: resetTilt,
+}
+
+const BOOKING_3D_STYLES = `
+  .bk-tilt { transform-style: preserve-3d; will-change: transform; transition: transform 0.18s ease-out, background-color 0.2s, border-color 0.2s; }
+  @keyframes bk-step-in {
+    from { opacity: 0; transform: perspective(1000px) rotateY(-24deg) translateX(28px) translateZ(-40px); }
+    to   { opacity: 1; transform: none; }
+  }
+  .bk-step-in { animation: bk-step-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: 0% 50%; }
+  @media (prefers-reduced-motion: reduce) {
+    .bk-step-in { animation: none; }
+    .bk-tilt { transition: none; }
+  }
+`
+
 // fetch → JSON, but a 4xx/5xx (or an empty body) is an error instead of a crash in .json()
 const jsonOrThrow = (r: Response) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
 
@@ -83,6 +117,8 @@ export default function BookingPage() {
   const [services, setServices] = useState<Service[]>([])
   const [servicesLoading, setServicesLoading] = useState(true)
   const [selectedService, setSelectedService] = useState<Service | null>(null)
+  // 3D scene: the picked service's tool flies to the front
+  const [focusTool, setFocusTool] = useState<ToolKind | null>(null)
   const [selectedDate, setSelectedDate] = useState("")
   const [selectedTime, setSelectedTime] = useState("")
   const [slots, setSlots] = useState<string[]>([])
@@ -257,6 +293,7 @@ export default function BookingPage() {
     }
   }, [selectedDate, selectedService, selectedBarber, reloadKey])
 
+
   const retryLoad = () => {
     setLoadError(false)
     setServicesLoading(true)
@@ -420,7 +457,14 @@ export default function BookingPage() {
       {/* ── Seasonal banner y decoraciones ── */}
       <SeasonalBanner />
       <SeasonalDecorations />
-
+      <style>{BOOKING_3D_STYLES}</style>
+      {/* Escena 3D detrás del flujo (solo equipos capaces) */}
+      <BookingScene3D
+        stage={step}
+        focusTool={focusTool}
+        time={selectedTime || null}
+        festive={isXmas}
+      />
       {/* PWA install modal */}
       {showPwaModal && (
         <div className="fixed inset-0 z-50 flex items-end justify-center p-4 bg-black/60 backdrop-blur-sm">
@@ -555,7 +599,7 @@ export default function BookingPage() {
 
         {/* ── Step: Barber ── */}
         {step === "barber" && (
-          <div className="animate-in fade-in slide-in-from-right-4 duration-300">
+          <div className="bk-step-in">
             <div className="mb-8">
               <p className="text-xs font-bold text-[#e84118] tracking-[0.2em] uppercase mb-2">Paso 1</p>
               <h2 className="text-2xl font-black">Elige tu barbero</h2>
@@ -565,7 +609,8 @@ export default function BookingPage() {
                 <button
                   key={barber.id}
                   onClick={() => { setSelectedBarber(barber); setStep("service") }}
-                  className="w-full text-left p-4 rounded-2xl border border-[#F5C842]/12 bg-[#000d20] hover:border-[#e84118]/60 hover:bg-[#e84118]/5 transition-all group"
+                  {...tiltHandlers}
+                  className="bk-tilt w-full text-left p-4 rounded-2xl border border-[#F5C842]/12 bg-[#000d20] hover:border-[#e84118]/60 hover:bg-[#e84118]/5 transition-all group"
                 >
                   <div className="flex items-center gap-4">
                     <div className="relative w-14 h-14 rounded-full overflow-hidden bg-white/5 flex-shrink-0 ring-2 ring-white/5 group-hover:ring-[#e84118]/30 transition">
@@ -593,7 +638,7 @@ export default function BookingPage() {
 
         {/* ── Step: Service ── */}
         {step === "service" && (
-          <div className="animate-in fade-in slide-in-from-right-4 duration-300">
+          <div className="bk-step-in">
             <div className="mb-8">
               <p className="text-xs font-bold text-[#e84118] tracking-[0.2em] uppercase mb-2">
                 {barbers.length > 1 ? "Paso 2" : "Paso 1"}
@@ -617,8 +662,9 @@ export default function BookingPage() {
               ) : services.map((service) => (
                 <button
                   key={service.id}
-                  onClick={() => { setSelectedService(service); setStep("datetime") }}
-                  className="w-full text-left p-5 rounded-2xl border border-[#F5C842]/12 bg-[#000d20] hover:border-[#e84118]/60 hover:bg-[#e84118]/5 active:scale-[0.985] transition-all duration-200 group relative overflow-hidden"
+                  onClick={() => { setSelectedService(service); setFocusTool(toolForService(service.name)); setStep("datetime") }}
+                  {...tiltHandlers}
+                  className="bk-tilt w-full text-left p-5 rounded-2xl border border-[#F5C842]/12 bg-[#000d20] hover:border-[#e84118]/60 hover:bg-[#e84118]/5 transition-all duration-200 group relative overflow-hidden"
                 >
                   {/* left accent bar */}
                   <div className="absolute left-0 top-3 bottom-3 w-0.5 rounded-full bg-[#e84118]/0 group-hover:bg-[#e84118]/60 transition-all duration-300" />
@@ -656,7 +702,7 @@ export default function BookingPage() {
 
         {/* ── Step: Date + Time ── */}
         {step === "datetime" && (
-          <div className="animate-in fade-in slide-in-from-right-4 duration-300">
+          <div className="bk-step-in">
             <div className="mb-8">
               <p className="text-xs font-bold text-[#e84118] tracking-[0.2em] uppercase mb-2">
                 {barbers.length > 1 ? "Paso 3" : "Paso 2"}
@@ -860,7 +906,7 @@ export default function BookingPage() {
 
         {/* ── Step: Info ── */}
         {step === "info" && (
-          <div className="animate-in fade-in slide-in-from-right-4 duration-300">
+          <div className="bk-step-in">
             <div className="mb-8">
               <p className="text-xs font-bold text-[#e84118] tracking-[0.2em] uppercase mb-2">
                 {barbers.length > 1 ? "Paso 4" : "Paso 3"}
@@ -934,7 +980,7 @@ export default function BookingPage() {
 
         {/* ── Step: Confirm ── */}
         {step === "confirm" && (
-          <div className="animate-in fade-in slide-in-from-right-4 duration-300">
+          <div className="bk-step-in">
             <div className="mb-8">
               <p className="text-xs font-bold text-[#e84118] tracking-[0.2em] uppercase mb-2">Último paso</p>
               <h2 className="text-2xl font-black">Confirma tu cita</h2>
