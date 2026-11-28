@@ -1,15 +1,10 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { parseColombia, getColombiaDateStr } from "@/lib/utils"
+import { maskName } from "@/lib/mask"
 
 export const dynamic = "force-dynamic"
 
-function maskName(name: string | null): string {
-  if (!name) return "Cliente"
-  const parts = name.trim().split(" ")
-  if (parts.length === 1) return parts[0]
-  return `${parts[0]} ${parts[1][0]}.`
-}
 
 export async function GET() {
   const today = getColombiaDateStr(new Date())
